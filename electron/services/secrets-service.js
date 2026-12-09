@@ -1,6 +1,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
+const { writeFileAtomic, readJsonSafe } = require('../utils/atomic-json');
 
 class SecretsService {
   constructor() {
@@ -20,24 +21,16 @@ class SecretsService {
   }
 
   async readSecretsFile() {
-    try {
-      const data = await fs.readFile(this.secretsPath, 'utf-8');
-      const secrets = JSON.parse(data);
-      if (!secrets.collections) {
-        secrets.collections = {};
-      }
-      return secrets;
-    } catch (err) {
-      if (err.code === 'ENOENT') {
-        return { collections: {} };
-      }
-      throw err;
+    const secrets = await readJsonSafe(this.secretsPath, { collections: {} });
+    if (!secrets.collections) {
+      secrets.collections = {};
     }
+    return secrets;
   }
 
   async writeSecretsFile(secrets) {
     const data = JSON.stringify(secrets, null, 2);
-    await fs.writeFile(this.secretsPath, data, { mode: 0o600 });
+    await writeFileAtomic(this.secretsPath, data, { mode: 0o600 });
   }
 
   async getSecrets(collectionPath) {
@@ -52,16 +45,8 @@ class SecretsService {
   }
 
   async getRecentPaths() {
-    try {
-      const data = await fs.readFile(this.recentPath, 'utf-8');
-      const recent = JSON.parse(data);
-      return recent.paths || [];
-    } catch (err) {
-      if (err.code === 'ENOENT') {
-        return [];
-      }
-      throw err;
-    }
+    const recent = await readJsonSafe(this.recentPath, { paths: [] });
+    return recent.paths || [];
   }
 
   async addRecentPath(pathToAdd) {
@@ -77,14 +62,14 @@ class SecretsService {
     paths = paths.slice(0, 10);
 
     const data = JSON.stringify({ paths }, null, 2);
-    await fs.writeFile(this.recentPath, data, 'utf-8');
+    await writeFileAtomic(this.recentPath, data, 'utf-8');
   }
 
   async removeRecentPath(pathToRemove) {
     let paths = await this.getRecentPaths();
     paths = paths.filter((p) => p !== pathToRemove);
     const data = JSON.stringify({ paths }, null, 2);
-    await fs.writeFile(this.recentPath, data, 'utf-8');
+    await writeFileAtomic(this.recentPath, data, 'utf-8');
   }
 }
 

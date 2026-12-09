@@ -1,6 +1,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
+const { writeFileAtomic, readJsonSafe } = require('../utils/atomic-json');
 
 class CookieJarService {
   constructor() {
@@ -16,24 +17,16 @@ class CookieJarService {
   }
 
   async readCookiesFile() {
-    try {
-      const data = await fs.readFile(this.cookiesPath, 'utf-8');
-      const parsed = JSON.parse(data);
-      if (!parsed.jars) {
-        parsed.jars = {};
-      }
-      return parsed;
-    } catch (err) {
-      if (err.code === 'ENOENT') {
-        return { jars: {} };
-      }
-      throw err;
+    const parsed = await readJsonSafe(this.cookiesPath, { jars: {} });
+    if (!parsed.jars) {
+      parsed.jars = {};
     }
+    return parsed;
   }
 
   async writeCookiesFile(data) {
     const content = JSON.stringify(data, null, 2);
-    await fs.writeFile(this.cookiesPath, content, { mode: 0o600 });
+    await writeFileAtomic(this.cookiesPath, content, { mode: 0o600 });
   }
 
   async getCookies(collectionPath) {

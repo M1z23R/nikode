@@ -1,6 +1,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
+const { writeFileAtomic, readJsonSafe } = require('../utils/atomic-json');
 
 class AuthService {
   constructor() {
@@ -16,20 +17,12 @@ class AuthService {
   }
 
   async getTokens() {
-    try {
-      const data = await fs.readFile(this.authPath, 'utf-8');
-      return JSON.parse(data);
-    } catch (err) {
-      if (err.code === 'ENOENT') {
-        return null;
-      }
-      throw err;
-    }
+    return readJsonSafe(this.authPath, null);
   }
 
   async saveTokens(tokens) {
     const data = JSON.stringify(tokens, null, 2);
-    await fs.writeFile(this.authPath, data, { mode: 0o600 });
+    await writeFileAtomic(this.authPath, data, { mode: 0o600 });
   }
 
   async clearTokens() {

@@ -1,5 +1,6 @@
 const fs = require('fs/promises');
 const path = require('path');
+const { writeFileAtomic } = require('../utils/atomic-json');
 
 class FileService {
   async readCollection(filePath) {
@@ -9,7 +10,7 @@ class FileService {
 
   async writeCollection(filePath, collection) {
     const data = JSON.stringify(collection, null, 2);
-    await fs.writeFile(filePath, data, 'utf-8');
+    await writeFileAtomic(filePath, data, 'utf-8');
   }
 
   async collectionExists(filePath) {
