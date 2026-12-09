@@ -1,4 +1,4 @@
-import { Component, input, computed, signal } from '@angular/core';
+import { Component, input, computed, signal, linkedSignal } from '@angular/core';
 import { ButtonComponent } from '@m1z23r/ngx-ui';
 import { ProxyResponse } from '../../../core/models/request.model';
 import {
@@ -32,7 +32,7 @@ import { BinaryViewerComponent } from '../viewers/binary-viewer.component';
         <div class="body-header">
           <h4>Response Body</h4>
           <div class="header-actions">
-            @if (supportedModes().length > 1) {
+            @if (supportedModes().length > 1 && !renderBlocked()) {
               <app-view-mode-switcher
                 [mode]="viewMode()"
                 [modes]="supportedModes()"
@@ -56,6 +56,15 @@ import { BinaryViewerComponent } from '../viewers/binary-viewer.component';
           </div>
         </div>
         <div class="body-editor">
+          @if (renderBlocked()) {
+            <div class="large-body">
+              <p>This response is {{ formattedSize() }}. Rendering it may freeze the app.</p>
+              <div class="large-body-actions">
+                <ui-button size="sm" (clicked)="download()">Download</ui-button>
+                <ui-button variant="ghost" size="sm" (clicked)="renderAnyway.set(true)">Show anyway</ui-button>
+              </div>
+            </div>
+          } @else {
           @switch (contentCategory()) {
             @case ('json') {
               <app-json-viewer
@@ -88,6 +97,7 @@ import { BinaryViewerComponent } from '../viewers/binary-viewer.component';
                 [mimeType]="contentType().fullMime"
                 [size]="response().size" />
             }
+          }
           }
         </div>
       </div>
@@ -142,12 +152,45 @@ import { BinaryViewerComponent } from '../viewers/binary-viewer.component';
       display: flex;
       flex-direction: column;
     }
+
+    .large-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      color: var(--ui-text-muted);
+      font-size: 0.875rem;
+
+      p {
+        margin: 0;
+      }
+    }
+
+    .large-body-actions {
+      display: flex;
+      gap: 0.5rem;
+    }
   `]
 })
 export class ResponseTabComponent {
   response = input.required<ProxyResponse>();
 
   viewMode = signal<ViewMode>('pretty');
+
+  // 5 MB: above this CodeMirror parsing/folding of the body noticeably blocks the UI
+  private readonly renderLimitBytes = 5 * 1024 * 1024;
+
+  renderAnyway = linkedSignal({ source: this.response, computation: () => false });
+
+  renderBlocked = computed(() => {
+    const category = this.contentCategory();
+    if (category === 'image' || category === 'binary') return false;
+    return this.response().size > this.renderLimitBytes && !this.renderAnyway();
+  });
+
+  formattedSize = computed(() => `${(this.response().size / (1024 * 1024)).toFixed(1)} MB`);
 
   contentType = computed(() => {
     const headers = this.response().headers;
@@ -183,10 +226,36 @@ export class ResponseTabComponent {
     return match ? match[1] : null;
   });
 
-  showDownload = computed(() => {
-    const category = this.contentCategory();
-    return category === 'binary' || category === 'image' || this.contentDispositionFilename() !== null;
-  });
+  showDownload = computed(() => this.response().body.length > 0);
+
+  private fileExtension(): string {
+    const ct = this.contentType();
+    switch (this.contentCategory()) {
+      case 'json':
+        return 'json';
+      case 'xml':
+        return 'xml';
+      case 'html':
+        return 'html';
+    }
+    const known: Record<string, string> = {
+      plain: 'txt',
+      javascript: 'js',
+      'x-javascript': 'js',
+      ecmascript: 'js',
+      markdown: 'md',
+      'svg+xml': 'svg',
+      jpeg: 'jpg',
+      'octet-stream': 'bin',
+      'x-yaml': 'yaml',
+      'vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+      'vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+      'vnd.ms-excel': 'xls',
+    };
+    if (known[ct.subtype]) return known[ct.subtype];
+    const cleaned = ct.subtype.replace(/^(x-|vnd\.)/, '').split('+').pop() ?? '';
+    return /^[a-z0-9]{1,10}$/i.test(cleaned) ? cleaned : ct.type === 'text' ? 'txt' : 'bin';
+  }
 
   copyBody(): void {
     const resp = this.response();
@@ -221,8 +290,7 @@ export class ResponseTabComponent {
     if (cdFilename) {
       link.download = cdFilename;
     } else {
-      const ext = ct.subtype || 'bin';
-      link.download = `response.${ext}`;
+      link.download = `response.${this.fileExtension()}`;
     }
     link.click();
     URL.revokeObjectURL(url);
